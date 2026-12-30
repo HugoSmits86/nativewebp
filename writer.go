@@ -466,13 +466,16 @@ func encodeImageData(pixels []color.NRGBA, width, height, colorBits int) []int {
         119, 116, 111, 106,  97,  88,  84,  74,  72,  75,  85,  89,  98, 107, 112, 117,
     }
     
+    hashMatch := func(i int) uint32 {
+        h := hash(pixels[i + 0], 18)
+        h ^= hash(pixels[i + 1], 18) * 0x9e3779b9
+        h ^= hash(pixels[i + 2], 18) * 0x85ebca6b
+        return h % (1 << 18)
+    }
+
     for i := 0; i < len(pixels); i++ {
         if i + 2 < len(pixels) {
-            h := hash(pixels[i + 0], 18)
-            h ^= hash(pixels[i + 1], 18) * 0x9e3779b9
-            h ^= hash(pixels[i + 2], 18) * 0x85ebca6b
-            h = h % (1 << 18)
-
+            h := hashMatch(i)
             cur := head[h] - 1
             prev[i] = head[h]
             head[h] = i + 1
@@ -506,6 +509,11 @@ func encodeImageData(pixels []color.NRGBA, width, height, colorBits int) []int {
                     dis = i - cur
                 }
 
+                // The maximum length can't be improved.
+                if streak == 4096 {
+                    break
+                }
+
                 cur = prev[cur] - 1
             }
 
@@ -514,6 +522,13 @@ func encodeImageData(pixels []color.NRGBA, width, height, colorBits int) []int {
                 for j := 0; j < streak; j++ {
                     h := hash(pixels[i + j], colorBits)
                     cache[h] = pixels[i + j]
+
+                    // also remember the pixels inside the match, so later matches can start there.
+                    if j > 0 && i + j + 2 < len(pixels) {
+                        h := hashMatch(i + j)
+                        prev[i + j] = head[h]
+                        head[h] = i + j + 1
+                    }
                 }
                 
                 y := dis / width
