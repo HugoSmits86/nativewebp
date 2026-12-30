@@ -482,8 +482,8 @@ func encodeImageData(pixels []color.NRGBA, width, height, colorBits int) []int {
                 cur = prev[cur] - 1
             }
 
-            // Only use the match if it is at least 3 pixels long per WebP specs.
-            if streak >= 3 {
+            // Only use the match if it is at least 5 pixels long, shorter ones cost more than cached pixels.
+            if streak >= 5 {
                 for j := 0; j < streak; j++ {
                     h := hash(pixels[i + j], colorBits)
                     cache[h] = pixels[i + j]
