@@ -169,6 +169,20 @@ func TestBuildhuffmanCodes(t *testing.T) {
     }
 }
 
+func TestBuildhuffmanCodesMaxDepth(t *testing.T) {
+    // Fibonacci weights result in the longest possible codes.
+    histo := []int{1, 1}
+    for len(histo) < 17 {
+        histo = append(histo, histo[len(histo) - 1] + histo[len(histo) - 2])
+    }
+
+    for _, code := range buildhuffmanCodes(histo, 15) {
+        if code.Depth < 1 || code.Depth > 15 {
+            t.Errorf("symbol %v: expected depth between 1 and 15 got %v", code.Symbol, code.Depth)
+        }
+    }
+}
+
 func TestSetBitDepths(t *testing.T) {
     for id, tt := range []struct {
         tree           *node

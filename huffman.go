@@ -107,6 +107,16 @@ func buildhuffmanCodes(histo []int, maxDepth int) []huffmanCode {
         return symbols[i].Depth < symbols[j].Depth
     })
 
+    // flatten the histogram and try again if the codes became too long.
+    if symbols[len(symbols) - 1].Depth > maxDepth {
+        flat := make([]int, len(histo))
+        for i, w := range histo {
+            flat[i] = (w + 1) / 2
+        }
+
+        return buildhuffmanCodes(flat, maxDepth)
+    }
+
     bits := 0
     prevDepth := 0
     for _, sym := range symbols {
