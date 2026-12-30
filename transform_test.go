@@ -171,6 +171,56 @@ func TestApplyFilter(t *testing.T) {
     }
 }
 
+func TestAvarage2(t *testing.T) {
+    for id, tt := range []struct {
+        a           color.NRGBA
+        b           color.NRGBA
+        expected    color.NRGBA
+    }{
+        // each channel is averaged separately
+        {color.NRGBA{10, 20, 30, 40}, color.NRGBA{20, 40, 60, 80}, color.NRGBA{15, 30, 45, 60}},
+        // odd sums are rounded down
+        {color.NRGBA{0, 1, 2, 254}, color.NRGBA{1, 2, 5, 255}, color.NRGBA{0, 1, 3, 254}},
+        // sums above 255 do not overflow
+        {color.NRGBA{255, 200, 128, 255}, color.NRGBA{255, 100, 128, 1}, color.NRGBA{255, 150, 128, 128}},
+    } {
+        got := avarage2(tt.a, tt.b)
+        if got != tt.expected {
+            t.Errorf("test %v: expected %v got %v", id, tt.expected, got)
+        }
+    }
+}
+
+func TestFilters(t *testing.T) {
+    // the channels differ so that filters 12 and 13 clamp to 255 (R), clamp to 0 (G) and don't clamp (B).
+    top := color.NRGBA{200, 20, 100, 255}
+    left := color.NRGBA{200, 10, 100, 255}
+    topLeft := color.NRGBA{50, 100, 103, 255}
+    topRight := color.NRGBA{0, 40, 60, 1}
+
+    for id, expected := range []color.NRGBA{
+        {0, 0, 0, 255},
+        left,
+        top,
+        topRight,
+        topLeft,
+        {150, 22, 90, 191},
+        {125, 55, 101, 255},
+        {200, 15, 100, 255},
+        {125, 60, 101, 255},
+        {100, 30, 80, 128},
+        {112, 42, 90, 191},
+        left,
+        {255, 0, 97, 255},
+        {255, 0, 99, 255},
+    } {
+        got := filters[id](top, left, topLeft, topRight)
+        if got != expected {
+            t.Errorf("filter %v: expected %v got %v", id, expected, got)
+        }
+    }
+}
+
 func TestApplyColorTransform(t *testing.T) {
     for id, tt := range []struct {
         width                   int
