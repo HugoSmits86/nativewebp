@@ -6,6 +6,7 @@ import (
     //------------------------------
     "io"
     "bytes"
+    "slices"
     "encoding/binary"
     //------------------------------
     //imaging
@@ -289,7 +290,7 @@ func writeBitStream(img image.Image, method int) (*bytes.Buffer, bool, error) {
 
     var transforms [4]bool
     transforms[transformPredict] = !isIndexed
-    transforms[transformColor] = false
+    transforms[transformColor] = !isIndexed && method >= 4
     transforms[transformSubGreen] = !isIndexed
     transforms[transformColorIndexing] = isIndexed
 
@@ -356,16 +357,6 @@ func writeBitStreamData(w *bitWriter, img image.Image, colorBits, histoBits, tra
         applySubtractGreenTransform(pixels)
     }
 
-    if transforms[transformColor] {
-        w.writeBits(1, 1)
-        w.writeBits(1, 2)
-
-        bw, bh, blocks := applyColorTransform(pixels, width, height, transBits)
-
-        w.writeBits(uint64(transBits - 2), 3);
-        writeImageData(w, blocks, bw, bh, false, 0)
-    }
-
     if transforms[transformPredict] {
         w.writeBits(1, 1)
         w.writeBits(0, 2)
@@ -376,10 +367,40 @@ func writeBitStreamData(w *bitWriter, img image.Image, colorBits, histoBits, tra
         writeImageData(w, blocks, bw, bh, false, 0)
     }
 
+    if transforms[transformColor] && isColorTransformUseful(pixels, width, height, transBits + 1, colorBits) {
+        w.writeBits(1, 1)
+        w.writeBits(1, 2)
+
+        // larger tiles than the predictor, as elements take more space than filters.
+        bw, bh, blocks := applyColorTransform(pixels, width, height, transBits + 1)
+
+        w.writeBits(uint64(transBits - 1), 3);
+        writeImageData(w, blocks, bw, bh, false, 0)
+    }
+
     w.writeBits(0, 1) // end of transform
     writeImageData(w, pixels, width, height, true, colorBits)
 
     return nil
+}
+
+// isColorTransformUseful tries the color transform on a small band of rows (1/8 of the image)
+// and returns true if that band becomes smaller, including the space needed for its elements.
+func isColorTransformUseful(pixels []color.NRGBA, width, height, transBits, colorBits int) bool {
+    rows := max(height / 8, 1)
+    band := pixels[(height - rows) / 2 * width :][:rows * width]
+
+    plain := &bitWriter{Buffer: &bytes.Buffer{}}
+    writeImageData(plain, band, width, rows, true, colorBits)
+
+    band = slices.Clone(band)
+    bw, bh, blocks := applyColorTransform(band, width, rows, transBits)
+
+    transformed := &bitWriter{Buffer: &bytes.Buffer{}}
+    writeImageData(transformed, blocks, bw, bh, false, 0)
+    writeImageData(transformed, band, width, rows, true, colorBits)
+
+    return transformed.Buffer.Len() < plain.Buffer.Len()
 }
 
 func writeImageData(w *bitWriter, pixels []color.NRGBA, width, height int, isRecursive bool, colorBits int) {
@@ -463,6 +484,12 @@ func encodeImageData(pixels []color.NRGBA, width, height, colorBits int) []int {
                 // 120: reserved margin for offset adjustments.
                 if cur == -1 || i - cur >= 1 << 20 - 120 {
                     break
+                }
+
+                // Skip candidates that cannot be longer than the current best match.
+                if i + streak < len(pixels) && pixels[i + streak] != pixels[cur + streak] {
+                    cur = prev[cur] - 1
+                    continue
                 }
 
                 l := 0
@@ -600,12 +627,10 @@ func computeHistograms(pixels []int, colorBits int) [][]int {
 }
 
 func getTransformBits(method, histoBits int) int {
-    maxBits := 5
+    maxBits := 2
     if method < 4 {
         maxBits = 6
-    } else if method > 4 {
-        maxBits = 4
-    } 
+    }
 
     return min(histoBits, maxBits)
 }

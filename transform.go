@@ -38,12 +38,15 @@ func applyPredictTransform(pixels []color.NRGBA, width, height, transBits int) (
         make([]int, 256),
         make([]int, 256),
         make([]int, 256),
-        make([]int, 40),
     }
 
-    histos := make([][]int, len(accum))
+    // estimated cost (in 1/1024 bits) per residual, initially favoring small residuals.
+    costs := make([][]int, len(accum))
     for i := range accum {
-        histos[i] = make([]int, len(accum[i]))
+        costs[i] = make([]int, len(accum[i]))
+        for j := range costs[i] {
+            costs[i][j] = min(j, 256 - j) * 10
+        }
     }
 
     for y := 0; y < bh; y++ {
@@ -52,43 +55,23 @@ func applyPredictTransform(pixels []color.NRGBA, width, height, transBits int) (
             my := min((y + 1) << transBits, height)
 
             var best int
-            var bestEntropy float64
+            var bestCost int
             for i := 0; i < 14; i++ {
-                for j := range accum {
-                    copy(histos[j], accum[j])
-                }
-
+                total := 0
                 for tx := x << transBits; tx < mx; tx++ {
                     for ty := y << transBits; ty < my; ty++ {
                         d := applyFilter(pixels, width, tx, ty, i)
 
                         off := ty * width + tx
-                        histos[0][int(uint8(pixels[off].R - d.R))]++
-                        histos[1][int(uint8(pixels[off].G - d.G))]++
-                        histos[2][int(uint8(pixels[off].B - d.B))]++
-                        histos[3][int(uint8(pixels[off].A - d.A))]++
+                        total += costs[0][uint8(pixels[off].R - d.R)]
+                        total += costs[1][uint8(pixels[off].G - d.G)]
+                        total += costs[2][uint8(pixels[off].B - d.B)]
+                        total += costs[3][uint8(pixels[off].A - d.A)]
                     }
                 }
 
-                var total float64
-                for _, histo := range histos {
-                    sum := 0
-                    sumSquares := 0
-                
-                    for _, count := range histo {
-                        sum += count
-                        sumSquares += count * count
-                    }
-                
-                    if sum == 0 {
-                        continue
-                    }
-                
-                    total += 1.0 - float64(sumSquares) / (float64(sum) * float64(sum))    
-                }
-
-                if i == 0 || total < bestEntropy {
-                    bestEntropy = total
+                if i == 0 || total < bestCost {
+                    bestCost = total
                     best = i
                 }
             }
@@ -109,6 +92,11 @@ func applyPredictTransform(pixels []color.NRGBA, width, height, transBits int) (
                     accum[1][int(uint8(pixels[off].G - d.G))]++
                     accum[2][int(uint8(pixels[off].B - d.B))]++
                     accum[3][int(uint8(pixels[off].A - d.A))]++
+
+                    costs[0][deltas[off].R] = -int(math.Log2(float64(accum[0][deltas[off].R] + 1)) * 1024)
+                    costs[1][deltas[off].G] = -int(math.Log2(float64(accum[1][deltas[off].G] + 1)) * 1024)
+                    costs[2][deltas[off].B] = -int(math.Log2(float64(accum[2][deltas[off].B] + 1)) * 1024)
+                    costs[3][deltas[off].A] = -int(math.Log2(float64(accum[3][deltas[off].A] + 1)) * 1024)
                 }
             }
 
@@ -216,19 +204,57 @@ func applyColorTransform(pixels []color.NRGBA, width, height, transBits int) (in
 
     blocks := make([]color.NRGBA, bw * bh)
     deltas := make([]color.NRGBA, width * height)
-    
-    //TODO: analyze block and pick best Color transform Element (CTE)
-    cte := color.NRGBA {
-        R: 1,   //red to blue
-        G: 2,   //green to blue
-        B: 3,   //green to red
-        A: 255,
+
+    // estimated cost (in 1/1024 bits) per red and blue residual, initially favoring small residuals.
+    var accum, costs [2][256]int
+    for i := range costs[0] {
+        costs[0][i] = min(i, 256 - i) * 30
+        costs[1][i] = costs[0][i]
     }
     
     for y := 0; y < bh; y++ {
         for x := 0; x < bw; x++ {
             mx := min((x + 1) << transBits, width)
             my := min((y + 1) << transBits, height)
+
+            cost := func(cte color.NRGBA) int {
+                total := 0
+                for ty := y << transBits; ty < my; ty++ {
+                    for _, p := range pixels[ty * width + (x << transBits) : ty * width + mx] {
+                        r := int(int8(p.R))
+                        g := int(int8(p.G))
+                        b := int(int8(p.B))
+
+                        b -= (int(int8(cte.G)) * g) >> 5
+                        b -= (int(int8(cte.R)) * r) >> 5
+                        r -= (int(int8(cte.B)) * g) >> 5
+
+                        total += costs[0][uint8(r)] + costs[1][uint8(b)]
+                    }
+                }
+
+                return total
+            }
+
+            // CTE is the Color transform Element. R: red to blue, G: green to blue, B: green to red.
+            // only use an element if it saves at least 16 bits, as elements cost space too.
+            cte := color.NRGBA{A: 255}
+            bestCost := cost(cte) - 16 * 1024
+            for _, c := range []*uint8{&cte.B, &cte.G, &cte.R} {
+                for step := uint8(32); step >= 4; step /= 2 {
+                    base := *c
+                    for _, v := range []uint8{base - step, base + step} {
+                        prev := *c
+                        *c = v
+                        total := cost(cte)
+                        if total < bestCost {
+                            bestCost = total
+                        } else {
+                            *c = prev
+                        }
+                    }
+                }
+            }
 
             for tx := x << transBits; tx < mx; tx++ {
                 for ty := y << transBits; ty < my; ty++ {
@@ -246,6 +272,12 @@ func applyColorTransform(pixels []color.NRGBA, width, height, transBits int) (in
                     pixels[off].B = uint8(b & 0xff)
 
                     deltas[off] = pixels[off]
+
+                    accum[0][pixels[off].R]++
+                    accum[1][pixels[off].B]++
+
+                    costs[0][pixels[off].R] = -int(math.Log2(float64(accum[0][pixels[off].R] + 1)) * 1024)
+                    costs[1][pixels[off].B] = -int(math.Log2(float64(accum[1][pixels[off].B] + 1)) * 1024)
                 }
             }
 
