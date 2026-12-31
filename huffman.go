@@ -192,8 +192,28 @@ func writehuffmanCodes(w *bitWriter, codes []huffmanCode) {
 
 func writeFullhuffmanCode(w *bitWriter, codes []huffmanCode) {
     histo := make([]int, 19)
-    for _, c := range codes {
-        histo[c.Depth]++
+    runs := make([][2]int, 0, len(codes))
+
+    // runs of unused symbols are packed into code 17 (3-10 zeros) and 18 (11-138 zeros).
+    for i := 0; i < len(codes); i++ {
+        run := 1
+        for codes[i].Depth == 0 && run < 138 && i + run < len(codes) && codes[i + run].Depth == 0 {
+            run++
+        }
+
+        // a single symbol has a depth of -1, but is stored as 1.
+        code := max(codes[i].Depth, -codes[i].Depth)
+        if run >= 11 {
+            code = 18
+        } else if run >= 3 {
+            code = 17
+        } else {
+            run = 1
+        }
+
+        histo[code]++
+        runs = append(runs, [2]int{code, run})
+        i += run - 1
     }
 
     // lengthCodeOrder comes directly from the WebP specs!
@@ -224,7 +244,12 @@ func writeFullhuffmanCode(w *bitWriter, codes []huffmanCode) {
 
     w.writeBits(0, 1)
 
-    for _, c := range codes {
-        w.writeCode(lengths[c.Depth])
+    for _, r := range runs {
+        w.writeCode(lengths[r[0]])
+        if r[0] == 18 {
+            w.writeBits(uint64(r[1] - 11), 7)
+        } else if r[0] == 17 {
+            w.writeBits(uint64(r[1] - 3), 3)
+        }
     }
 }

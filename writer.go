@@ -6,6 +6,7 @@ import (
     //------------------------------
     "io"
     "bytes"
+    "math"
     "slices"
     "encoding/binary"
     //------------------------------
@@ -411,23 +412,42 @@ func writeImageData(w *bitWriter, pixels []color.NRGBA, width, height int, isRec
         w.writeBits(0, 1)
     }
 
-    if isRecursive {
-        w.writeBits(0, 1)
-    }
-
     encoded := encodeImageData(pixels, width, height, colorBits)
     histos := computeHistograms(encoded, colorBits)
 
-    var codes [][]huffmanCode
-    for i := 0; i < 5; i++ {
+    // every 5 histograms form a group, groups are only used if there is enough data.
+    var blocks []color.NRGBA
+    var index []int
+
+    if isRecursive {
+        if len(encoded) >= 1 << 16 {
+            w.writeBits(1, 1)
+
+            bits := getHistoBits(4, false, width, height)
+            blocks, index, histos = groupHistograms(encoded, width, height, colorBits, bits)
+
+            w.writeBits(uint64(bits - 2), 3)
+            writeImageData(w, blocks, (width + (1 << bits) - 1) >> bits, (height + (1 << bits) - 1) >> bits, false, 0)
+        } else {
+            w.writeBits(0, 1)
+        }
+    }
+
+    var groups [][]huffmanCode
+    for _, histo := range histos {
         // WebP specs requires Huffman codes with maximum depth of 15
-        c := buildhuffmanCodes(histos[i], 15)
-        codes = append(codes, c)
+        c := buildhuffmanCodes(histo, 15)
+        groups = append(groups, c)
 
         writehuffmanCodes(w, c)
     }
 
+    codes := groups
     for i := 0; i < len(encoded); i ++ {
+        if blocks != nil {
+            codes = groups[int(blocks[index[i]].G) * 5:]
+        }
+
         w.writeCode(codes[0][encoded[i + 0]])
         if encoded[i + 0] < 256 {
             w.writeCode(codes[1][encoded[i + 1]])
@@ -445,6 +465,125 @@ func writeImageData(w *bitWriter, pixels []color.NRGBA, width, height int, isRec
             i += 3
         }
     }
+}
+func groupHistograms(encoded []int, width, height, colorBits, histoBits int) ([]color.NRGBA, []int, [][]int) {
+    bw := (width + (1 << histoBits) - 1) >> histoBits
+    bh := (height + (1 << histoBits) - 1) >> histoBits
+
+    // the 5 histograms of a group are stored behind each other, c is the size of the first one.
+    c := 256 + 24 + (1 << colorBits)
+
+    blocks := make([]color.NRGBA, bw * bh)
+    data := make([][]int, bw * bh)
+    index := make([]int, len(encoded))
+
+    pos := 0
+    for i := 0; i < len(encoded); i++ {
+        x := (pos % width) >> histoBits
+        y := (pos / width) >> histoBits
+
+        off := y * bw + x
+        index[i] = off
+        data[off] = append(data[off], encoded[i + 0])
+        pos++
+
+        if encoded[i + 0] < 256 {
+            data[off] = append(data[off],
+                c + encoded[i + 1],
+                c + encoded[i + 2] + 256,
+                c + encoded[i + 3] + 512)
+            i += 3
+        } else if encoded[i + 0] < 256 + 24 {
+            data[off] = append(data[off], c + encoded[i + 2] + 768)
+
+            // matches cover more than one pixel.
+            l := encoded[i + 0] - 256
+            if l >= 4 {
+                l = (2 + (l & 1)) << prefixEncodeBits(l) + encoded[i + 1]
+            }
+
+            pos += l
+            i += 3
+        }
+    }
+
+    cnt := min(len(encoded) >> 15, 8)
+    for i := range blocks {
+        blocks[i] = color.NRGBA{0, byte(i * cnt / len(blocks)), 0, 255}
+    }
+
+    // more rounds give slightly smaller files, but take more time.
+    rounds := 4
+
+    var histos [][]int
+    for i := 0; i <= rounds; i++ {
+        groups := make([][]int, cnt)
+        for j := range groups {
+            groups[j] = make([]int, c + 808)
+        }
+
+        last := 0
+        for j, block := range blocks {
+            last = max(last, int(block.G))
+            for _, s := range data[j] {
+                groups[block.G][s]++
+            }
+        }
+
+        // groups after the last used one are dropped, as decoders don't expect them.
+        groups = groups[:last + 1]
+
+        histos = nil
+        for _, group := range groups {
+            histos = append(histos,
+                group[:c],
+                group[c:c + 256],
+                group[c + 256:c + 512],
+                group[c + 512:c + 768],
+                group[c + 768:])
+        }
+
+        // the last round only builds the histograms of the final groups.
+        if i == rounds {
+            break
+        }
+
+        // replace the counts by the estimated cost (in 1/1024 bits) of each symbol.
+        for _, histo := range histos {
+            sum := 0
+            for _, count := range histo {
+                sum += count
+            }
+
+            for j, count := range histo {
+                histo[j] = 16 * 1024
+                if count > 0 {
+                    histo[j] = int(math.Log2(float64(sum) / float64(count)) * 1024)
+                }
+            }
+        }
+
+        // move each block to the group that stores it with the fewest bits.
+        for j := range blocks {
+            var best int
+            var bestCost int
+            for k, costs := range groups {
+                total := 0
+                for _, s := range data[j] {
+                    total += costs[s]
+                }
+
+                if k == 0 || total < bestCost {
+                    bestCost = total
+                    best = k
+                }
+            }
+
+            blocks[j] = color.NRGBA{0, byte(best), 0, 255}
+        }
+    }
+
+    return blocks, index, histos
 }
 
 func encodeImageData(pixels []color.NRGBA, width, height, colorBits int) []int {

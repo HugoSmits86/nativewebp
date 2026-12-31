@@ -326,6 +326,26 @@ func TestWritehuffmanCodes(t *testing.T) {
             expectedBitBuf: 0b0011,
             expectedBufSize: 3,
         },
+        // Runs of unused symbols (5 zeros use code 17, 12 zeros use code 18)
+        {
+            codes: []huffmanCode{
+                {Symbol: 0, Bits: 0b01, Depth: 2},
+                {}, {}, {}, {}, {},
+                {Symbol: 6, Bits: 0b11, Depth: 2},
+                {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                {Symbol: 19, Bits: 0b0, Depth: 1},
+            },
+            expectedBits: []byte{0b01000010, 0b11000011, 0b01000010, 0b11110010, 0b11000000},
+            expectedBitBuf: 0b0,
+            expectedBufSize: 1,
+        },
+        // Single symbol that is too large for the short version
+        {
+            codes: append(make([]huffmanCode, 256), huffmanCode{Symbol: 256, Bits: 0, Depth: -1}),
+            expectedBits: []byte{0b00000000, 0b01000001, 0b11111100, 0b01011111},
+            expectedBitBuf: 0b11,
+            expectedBufSize: 3,
+        },
     } {
         buffer := &bytes.Buffer{}
         writer := &bitWriter{
