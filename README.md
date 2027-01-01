@@ -29,66 +29,66 @@ For the PNG encoder, we used `png.BestCompression`. Likewise, nativewebp was con
     <td rowspan="2" height="110px"><p align="center"><img src="https://www.gstatic.com/webp/gallery3/1.png" height="100px"></p></td>
     <td>file size</td>
     <td>120 kb</td>
-    <td>95 kb</td>
-    <td>21% smaller</td>
+    <td>90 kb</td>
+    <td>25% smaller</td>
   </tr>
   <tr>
     <td>encoding time</td>
     <td>42945049 ns/op</td>
-    <td>35413726 ns/op</td>
-    <td>17% faster</td>
+    <td>32931677 ns/op</td>
+    <td>23% faster</td>
   </tr>
   <tr>
     <td rowspan="2" height="110px"><p align="center"><img src="https://www.gstatic.com/webp/gallery3/2.png" height="100px"></p></td>
     <td>file size</td>
     <td>46 kb</td>
-    <td>35 kb</td>
-    <td>24% smaller</td>
+    <td>32 kb</td>
+    <td>30% smaller</td>
   </tr>
   <tr>
     <td>encoding time</td>
     <td>98509399 ns/op</td>
-    <td>42626779 ns/op</td>
-    <td>57% faster</td>
+    <td>31077278 ns/op</td>
+    <td>68% faster</td>
   </tr>
   <tr>
     <td rowspan="2" height="110px"><p align="center"><img src="https://www.gstatic.com/webp/gallery3/3.png" height="100px"></p></td>
     <td>file size</td>
     <td>236 kb</td>
-    <td>190 kb</td>
-    <td>19% smaller</td>
+    <td>164 kb</td>
+    <td>31% smaller</td>
   </tr>
   <tr>
     <td>encoding time</td>
     <td>178205535 ns/op</td>
-    <td>96800750 ns/op</td>
-    <td>46% faster</td>
+    <td>100262033 ns/op</td>
+    <td>44% faster</td>
   </tr>
   <tr>
     <td rowspan="2" height="110px"><p align="center"><img src="https://www.gstatic.com/webp/gallery3/4.png" height="60px"></p></td>
     <td>file size</td>
     <td>53 kb</td>
-    <td>39 kb</td>
-    <td>26% smaller</td>
+    <td>38 kb</td>
+    <td>28% smaller</td>
   </tr>
   <tr>
     <td>encoding time</td>
     <td>29088555 ns/op</td>
-    <td>19877708 ns/op</td>
-    <td>32% faster</td>
+    <td>20619541 ns/op</td>
+    <td>29% faster</td>
   </tr>
   <tr>
     <td rowspan="2" height="110px"><p align="center"><img src="https://www.gstatic.com/webp/gallery3/5.png" height="100px"></p></td>
     <td>file size</td>
     <td>139 kb</td>
-    <td>119 kb</td>
-    <td>14% smaller</td>
+    <td>103 kb</td>
+    <td>26% smaller</td>
   </tr>
   <tr>
     <td>encoding time</td>
     <td>63423995 ns/op</td>
-    <td>27813126 ns/op</td>
-    <td>56% faster</td>
+    <td>34539187 ns/op</td>
+    <td>46% faster</td>
   </tr>
 </table>
 <p align="center">
