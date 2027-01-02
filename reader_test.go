@@ -249,30 +249,66 @@ func TestDecodeIgnoreAlphaFlag(t *testing.T) {
 
 
 func TestDecodeIgnoreAlphaFlagSearchChunk(t *testing.T) {
-    img := generateTestImageNRGBA(8, 8, 64, true)
+    for id, tt := range []struct {
+        payload     string
+        padding     string
+    }{
+        {"Hello!", ""},
+        {"Hello", "\x00"}, // odd sized chunks are followed by a pad byte
+    }{
+        img := generateTestImageNRGBA(8, 8, 64, true)
 
-    buf := new(bytes.Buffer)
-    err := Encode(buf, img, &Options{UseExtendedFormat: true})
-    if err != nil {
-        t.Errorf("expected err as nil got %v", err)
-        return
+        buf := new(bytes.Buffer)
+        err := Encode(buf, img, &Options{UseExtendedFormat: true})
+        if err != nil {
+            t.Errorf("test %v: expected err as nil got %v", id, err)
+            continue
+        }
+
+        data := buf.Bytes()
+        data[20] |= 0x08 // set EXIF flag in VP8X header
+
+        var exif bytes.Buffer
+        exif.Write([]byte("EXIF"))
+        binary.Write(&exif, binary.LittleEndian, uint32(len(tt.payload)))
+        exif.Write([]byte(tt.payload + tt.padding))
+
+        //TEST: test what happens if VP8L is not directly after VP8X chunk
+        data = append(data[:30], append(exif.Bytes(), data[30:]...)...)
+        binary.LittleEndian.PutUint32(data[4: 8], uint32(len(data) - 8))
+
+        _, err = DecodeIgnoreAlphaFlag(bytes.NewReader(data))
+        if err != nil {
+            t.Errorf("test %v: expected err as nil got %v", id, err)
+            continue
+        }
     }
+}
 
-    data := buf.Bytes()
-    data[20] |= 0x08 // set EXIF flag in VP8X header
-    
-    var exif bytes.Buffer
-    exif.Write([]byte("EXIF"))
-    binary.Write(&exif, binary.LittleEndian, uint32(6))
-    exif.Write([]byte("Hello!"))
- 
-    //TEST: test what happens if VP8L is not directly after VP8X chunk
-    data = append(data[:30], append(exif.Bytes(), data[30:]...)...)
-    binary.LittleEndian.PutUint32(data[4: 8], uint32(len(data) - 8))
-    
-    _, err = DecodeIgnoreAlphaFlag(bytes.NewReader(data))
-    if err != nil {
-        t.Errorf("expected err as nil got %v", err)
-        return
+func TestDecodeIgnoreAlphaFlagInvalidChunkSize(t *testing.T) {
+    for id, size := range []uint32{
+        100,        // larger than the file
+        0xfffffff8, // becomes -8 on 32-bit systems, which would loop forever
+        0x80000000, // becomes negative on 32-bit systems, which would panic
+    } {
+        img := generateTestImageNRGBA(8, 8, 64, true)
+
+        buf := new(bytes.Buffer)
+        err := Encode(buf, img, &Options{UseExtendedFormat: true})
+        if err != nil {
+            t.Errorf("test %v: expected err as nil got %v", id, err)
+            continue
+        }
+
+        data := append([]byte{}, buf.Bytes()[:30]...)
+        data = append(data, []byte("EXIF")...)
+        data = binary.LittleEndian.AppendUint32(data, size)
+        data = append(data, []byte("Hello!")...)
+        binary.LittleEndian.PutUint32(data[4: 8], uint32(len(data) - 8))
+
+        _, err = DecodeIgnoreAlphaFlag(bytes.NewReader(data))
+        if err == nil {
+            t.Errorf("test %v: expected an error for chunk size %v", id, size)
+        }
     }
 }

@@ -83,7 +83,12 @@ func DecodeIgnoreAlphaFlag(r io.Reader) (image.Image, error) {
                 break
             }
 
-            i += 8 + int(binary.LittleEndian.Uint32(data[i + 4: i + 8]))
+            size := uint64(binary.LittleEndian.Uint32(data[i + 4: i + 8]))
+            if size > uint64(len(data) - i - 8) {
+                break
+            }
+
+            i += 8 + int(size) + int(size & 1)
         }
     }
 
